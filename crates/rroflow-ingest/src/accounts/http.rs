@@ -206,10 +206,24 @@ fn private(value: serde_json::Value) -> Response {
 async fn sign_in(a: &Accounts) -> Result<SignIn, Box<Response>> {
     a.sign_in().await.map_err(|_| Box::new(unavailable()))
 }
-fn setup_refused() -> Response {
+fn setup_refused(reason: first_run::Refused) -> Response {
+    use first_run::Refused;
     message(
         StatusCode::UNAUTHORIZED,
-        "That setup password has expired or was already used. Run the setup command for a new one.",
+        match reason {
+            Refused::NotRecognized => {
+                "That setup password doesn't match. Paste the newest one: each run of the setup command replaces the one before."
+            }
+            Refused::NoneWaiting => {
+                "No setup password is waiting. Run the setup command to make one."
+            }
+            Refused::Expired => {
+                "That reset password has expired. Run the setup command with --reset for a new one."
+            }
+            Refused::Finished => {
+                "Setup is already finished. Sign in with the admin password, or run the setup command with --reset if it is lost."
+            }
+        },
     )
 }
 /// Refuses a new password the instance's rule does not accept, and says what the rule is.
@@ -257,7 +271,7 @@ pub(crate) async fn first_run(
     // No attempt limit: a guess costs one digest lookup, and a shared limit would let
     // anonymous guesses lock the real password out.
     match a.claim_setup(&policy, supplied, input.new_password).await {
-        Ok(Some(claimed)) => {
+        Ok(Ok(claimed)) => {
             // Best effort. The claim has committed and this response is the only copy of
             // the new password, so a failed cleanup must not lose it.
             if let Some(old) = web_auth::cookie(&h, COOKIE) {
@@ -281,7 +295,7 @@ pub(crate) async fn first_run(
             web_auth::set_cookie(&mut r, web_auth::SESSION, "", 0);
             r
         }
-        Ok(None) => setup_refused(),
+        Ok(Err(reason)) => setup_refused(reason),
         Err(_) => unavailable(),
     }
 }

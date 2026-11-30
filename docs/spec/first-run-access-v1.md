@@ -22,7 +22,15 @@ agreement.
 ## Why the setup password may appear in chat
 
 It is treated as already exposed, so exposure gives little. It is stored only as a digest,
-works once, expires after 60 minutes, and only one can be live at a time. Using it creates
+works once, and only one can be live at a time. On a fresh install, before any admin exists, it
+does not expire: it keeps working until it is used or the command is run again. Only whoever ran
+the install sees it, and there is nothing yet to protect (owner decision, 2026-11-30). A
+`--reset` password for an existing admin expires after 60 minutes.
+
+A refused setup password says why: it does not match the newest one (each run replaces the one
+before), none is waiting, a reset password expired, or setup is already finished.
+
+Using the setup password creates
 the built-in `admin` account with a personal organization and default project, and returns
 a generated password to that browser alone, uncached. The command tells an AI agent that it
 may show the setup password, must not sign in for the person, and must never ask for the
