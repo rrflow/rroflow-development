@@ -15,6 +15,7 @@ function category(path) {
   if (path.includes('/raindrop/')) return 'Raindrop';
   if (path.includes('/devpulse/')) return 'DevPulse';
   if (path.includes('/rea/')) return 'REA';
+  if (path.includes('/gateways/')) return 'Gateways';
   if (path.includes('/rrflow/')) return 'RRFlow';
   if (path.includes('/spec/')) return 'Learning & contracts';
   if (path.includes('/ux/')) return 'Experience';
@@ -25,6 +26,8 @@ const descriptions = {
   Raindrop:
     'Captured observations and lessons from Raindrop. Historical research, not a live feature claim.',
   DevPulse: 'Source ledger for the event, signal, privacy and wallet-protection requirements.',
+  Gateways:
+    'AI gateway source research (AISIX, Bifrost): design lessons with file citations, not adopted code.',
   REA: 'Reasoning and learning research inputs. Preserve provenance and distinguish proposals from implementation.',
   RRFlow:
     'Engine and Connectome context. RRFlow is a separate product from the RROFLOW monitoring dashboard.',
