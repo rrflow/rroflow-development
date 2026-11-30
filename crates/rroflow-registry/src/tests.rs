@@ -17,7 +17,11 @@ const GROUPS: &[Group] = &[Group {
                 max: 10,
                 default: 3,
                 unit: "items",
-                presets: &[preset(3, "3", false), preset(8, "8", true), preset(10, "10", true)],
+                presets: &[
+                    preset(3, "3", false),
+                    preset(8, "8", true),
+                    preset(10, "10", true),
+                ],
             },
             applies: Applies::Now,
             requires: None,
@@ -100,7 +104,10 @@ fn check_reports_faulty_declarations() {
         "offers 9",
         "not on or off",
     ] {
-        assert!(faults.iter().any(|f| f.contains(expected)), "{expected}: {faults:?}");
+        assert!(
+            faults.iter().any(|f| f.contains(expected)),
+            "{expected}: {faults:?}"
+        );
     }
 }
 
@@ -133,7 +140,10 @@ fn a_saved_value_out_of_range_is_reported_not_hidden() {
 #[test]
 fn a_setting_whose_requirement_is_unmet_is_off_and_says_why() {
     let stored = document(json!({OPEN: true}));
-    assert_eq!(REGISTRY.resolve(&stored, 1, |_| true).boolean(OPEN), Ok(true));
+    assert_eq!(
+        REGISTRY.resolve(&stored, 1, |_| true).boolean(OPEN),
+        Ok(true)
+    );
     let snapshot = REGISTRY.resolve(&stored, 1, |id| id != "mail");
     assert_eq!(snapshot.boolean(OPEN), Ok(false));
     assert_eq!(
@@ -168,7 +178,10 @@ fn apply_writes_nothing_unless_every_change_is_accepted() {
     assert_eq!(unknown.message, "Unknown setting nonsense.");
 
     let changed = REGISTRY
-        .apply(&mut stored, &document(json!({COUNT: 5, WAIT: 7200, OPEN: true})))
+        .apply(
+            &mut stored,
+            &document(json!({COUNT: 5, WAIT: 7200, OPEN: true})),
+        )
         .unwrap();
     assert_eq!(
         Value::Object(changed),
@@ -180,9 +193,21 @@ fn apply_writes_nothing_unless_every_change_is_accepted() {
 #[test]
 fn booleans_refuse_numbers_and_numbers_refuse_text() {
     let mut stored = Map::new();
-    assert!(REGISTRY.apply(&mut stored, &document(json!({OPEN: 1}))).is_err());
-    assert!(REGISTRY.apply(&mut stored, &document(json!({COUNT: "4"}))).is_err());
-    assert!(REGISTRY.apply(&mut stored, &document(json!({COUNT: 4.5}))).is_err());
+    assert!(
+        REGISTRY
+            .apply(&mut stored, &document(json!({OPEN: 1})))
+            .is_err()
+    );
+    assert!(
+        REGISTRY
+            .apply(&mut stored, &document(json!({COUNT: "4"})))
+            .is_err()
+    );
+    assert!(
+        REGISTRY
+            .apply(&mut stored, &document(json!({COUNT: 4.5})))
+            .is_err()
+    );
 }
 
 #[test]

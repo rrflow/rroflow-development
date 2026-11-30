@@ -205,7 +205,13 @@ impl Registry {
                 .and_then(|value| setting.accept(value).ok())
                 .unwrap_or_else(|| setting.kind.default_value());
             if from != to {
-                changed.insert(setting.key.into(), json!(Change { from, to: to.clone() }));
+                changed.insert(
+                    setting.key.into(),
+                    json!(Change {
+                        from,
+                        to: to.clone()
+                    }),
+                );
             }
             document.insert(setting.key.into(), to);
         }
@@ -222,7 +228,9 @@ impl Registry {
                 faults.push(format!("{key} is declared twice"));
             }
             if key.is_empty() || !key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
-                faults.push(format!("{key} must be lowercase words joined by underscores"));
+                faults.push(format!(
+                    "{key} must be lowercase words joined by underscores"
+                ));
             }
             match setting.kind {
                 Kind::Integer {
@@ -257,7 +265,12 @@ impl Registry {
 
 /// A length of time in the largest whole unit, such as "30 minutes" or "1 day".
 pub fn describe_seconds(seconds: i64) -> String {
-    const UNITS: [(i64, &str); 4] = [(86400, "day"), (3600, "hour"), (60, "minute"), (1, "second")];
+    const UNITS: [(i64, &str); 4] = [
+        (86400, "day"),
+        (3600, "hour"),
+        (60, "minute"),
+        (1, "second"),
+    ];
     let (size, name) = UNITS
         .into_iter()
         .find(|(size, _)| seconds != 0 && seconds % size == 0)

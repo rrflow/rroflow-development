@@ -17,8 +17,8 @@ import { Dialog, FlowArt, Icon } from './ui';
 import './styles.css';
 import { AccountPage } from './account';
 import { DevicePage } from './device';
-import { ProjectOverview } from './project-overview';
 import { SettingsScreen } from './features/instance-settings';
+import { ProjectOverview } from './project-overview';
 import { SignalLibrary } from './signal-library';
 
 const brand = (name: string) => document.querySelector(`[data-brand="${name}"]`)?.textContent || '';
