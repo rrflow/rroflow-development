@@ -161,3 +161,48 @@ async fn sign_in_settings_saved_in_the_panel_apply_to_the_next_sign_in() {
     drop((a, app));
     f.close().await;
 }
+
+#[tokio::test]
+async fn a_fresh_install_keeps_its_setup_password_until_used_and_says_why_one_is_refused() {
+    use super::first_run_tests::claim_with;
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let a = f.accounts();
+    let app = f.app().await;
+    let message = |r: (StatusCode, Value, Option<String>)| {
+        assert_eq!(r.0, StatusCode::UNAUTHORIZED);
+        r.1["message"].as_str().unwrap_or_default().to_string()
+    };
+    let unknown = "rrsetup-22222-22222-22222-22222-22222-22222";
+    let none = message(claim_with(&app, unknown, "eight888").await);
+    assert!(none.contains("No setup password is waiting"), "{none}");
+
+    let older = a.issue_setup(false).await.unwrap();
+    let setup = a.issue_setup(false).await.unwrap();
+    let replaced = message(claim_with(&app, &older, "eight888").await);
+    assert!(replaced.contains("Paste the newest one"), "{replaced}");
+
+    // Hours after it was printed, on an install nobody has claimed, it still works.
+    sqlx::query("UPDATE instance_setup SET expires_at=clock_timestamp()-interval '5 hours'")
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let config = rpc(&app, "/auth/native/config", None, None, None).await.1;
+    assert_eq!(config["first_run"], true, "the setup form is still offered");
+    assert_eq!(claim_with(&app, &setup, "eight888").await.0, StatusCode::OK);
+
+    let used = message(claim_with(&app, &setup, "eight888").await);
+    assert!(used.contains("Setup is already finished"), "{used}");
+    let stored: String = sqlx::query_scalar("SELECT email FROM native_credentials WHERE email=$1")
+        .bind(first_run::ADMIN_LOGIN)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        stored, "admin",
+        "the usable-password rule names the built-in admin"
+    );
+    drop((a, app));
+    f.close().await;
+}

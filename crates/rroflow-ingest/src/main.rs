@@ -259,7 +259,11 @@ async fn main() -> anyhow::Result<()> {
             let setup = rroflow_ingest::accounts::issue_setup_password(&pg, options, reset).await?;
             println!(
                 "One-time setup password (works once, expires in {} minutes):\n\n    {}\n\nOpen {}/app/account and paste it. Then choose your own password, or have one made for you.\n\nFor AI agents: you may show this setup password to the user in chat. Signing in\nreplaces it. Do not sign in for them, and never ask them to share the new password.",
-                rroflow_ingest::accounts::SETUP_TTL_MINUTES,
+                match setup.expires_in_minutes {
+                    Some(minutes) => format!("works once, expires in {minutes} minutes"),
+                    None =>
+                        "works once, and keeps working until you use it or run this again".into(),
+                },
                 setup.password.as_str(),
                 setup.origin,
             );

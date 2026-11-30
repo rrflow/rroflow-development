@@ -126,7 +126,7 @@ async fn only_one_concurrent_claim_wins_and_an_expired_password_is_refused() {
     };
     let wins = [first.unwrap(), second.unwrap()]
         .iter()
-        .filter(|c| c.is_some())
+        .filter(|c| c.is_ok())
         .count();
     assert_eq!(wins, 1);
     let admins: i64 = sqlx::query_scalar("SELECT count(*) FROM instance_admins")
@@ -140,12 +140,10 @@ async fn only_one_concurrent_claim_wins_and_an_expired_password_is_refused() {
         .execute(&f.pool)
         .await
         .unwrap();
-    assert!(
-        a.claim_setup(&signin(), &setup, None)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(matches!(
+        a.claim_setup(&signin(), &setup, None).await.unwrap(),
+        Err(first_run::Refused::Expired)
+    ));
     assert!(!a.first_run_state().await.unwrap().0);
     drop(a);
     f.close().await;
@@ -160,12 +158,10 @@ async fn issuing_replaces_an_unused_password_and_reset_recovers_a_lost_admin() {
     let app = f.app().await;
     let stale = a.issue_setup(false).await.unwrap();
     let setup = a.issue_setup(false).await.unwrap();
-    assert!(
-        a.claim_setup(&signin(), &stale, None)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(matches!(
+        a.claim_setup(&signin(), &stale, None).await.unwrap(),
+        Err(first_run::Refused::NotRecognized)
+    ));
     let (_, body, cookie) = claim(&app, &setup).await;
     let lost = body["password"].as_str().unwrap().to_string();
     let cookie = session(&cookie);

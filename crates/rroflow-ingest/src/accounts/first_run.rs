@@ -1,10 +1,23 @@
 //! The built-in admin account. Its first password is assumed exposed, because an installing
-//! AI may paste it into chat. So it works once, expires, and is stored only as a digest.
+//! AI may paste it into chat. So it works once and is stored only as a digest.
+//!
+//! On a fresh install, before any admin exists, it stays valid until it is used or replaced:
+//! only whoever runs the install sees it, and there is nothing yet to protect (owner decision,
+//! 2026-11-30). A reset password for an existing admin expires after [`SETUP_TTL_MINUTES`].
 //! Claiming it sets the person's own password, or generates one returned only to that browser.
 use super::*;
 
 pub(crate) const ADMIN_LOGIN: &str = "admin";
+/// How long a `--reset` setup password lasts. A fresh install's does not expire.
 pub const SETUP_TTL_MINUTES: i64 = 60;
+
+/// A setup password row is usable while it is live, or at any time while no admin exists yet.
+/// The login is [`ADMIN_LOGIN`]; a test checks they agree.
+macro_rules! usable {
+    () => {
+        "(expires_at>clock_timestamp() OR NOT EXISTS(SELECT 1 FROM native_credentials WHERE email='admin'))"
+    };
+}
 const SETUP_PREFIX: &str = "rrsetup-";
 // Readable off a screen: no 0/O, 1/I/L or U. Six groups of five is about 147 bits.
 const ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -38,6 +51,8 @@ pub(crate) fn valid_setup(value: &str) -> bool {
 pub struct SetupPassword {
     pub password: Zeroizing<String>,
     pub origin: String,
+    /// Minutes until it expires. None on a fresh install: it lasts until used or replaced.
+    pub expires_in_minutes: Option<i64>,
 }
 
 /// Operator command. Replaces any setup password that has not been used yet.
@@ -47,9 +62,11 @@ pub async fn issue_setup_password(
     reset: bool,
 ) -> Result<SetupPassword> {
     let accounts = Accounts::new(cfg, pg.pool.clone())?;
+    let (password, expires_in_minutes) = accounts.issue(reset).await?;
     Ok(SetupPassword {
-        password: accounts.issue_setup(reset).await?,
+        password,
         origin: accounts.cfg.origin.clone(),
+        expires_in_minutes,
     })
 }
 
@@ -59,6 +76,20 @@ pub(crate) struct Claimed {
     pub(crate) password: Option<Zeroizing<String>>,
     pub(crate) revision: i64,
     pub(crate) active_keys: i64,
+}
+
+/// Why a setup password was not accepted. Each has its own message, so a person who pasted an
+/// older password is not told it expired.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// Not the newest setup password: mistyped, or replaced by a later run of the command.
+    NotRecognized,
+    /// No setup password is waiting and no admin exists yet.
+    NoneWaiting,
+    /// A `--reset` password past its lifetime.
+    Expired,
+    /// Already used, or setup is finished.
+    Finished,
 }
 
 pub(crate) struct PasswordStatus {
@@ -75,7 +106,13 @@ pub(crate) enum Saved {
 }
 
 impl Accounts {
+    #[cfg(test)]
     pub(crate) async fn issue_setup(&self, reset: bool) -> Result<Zeroizing<String>> {
+        Ok(self.issue(reset).await?.0)
+    }
+
+    /// A new setup password, replacing any unused one, and its lifetime in minutes if it has one.
+    async fn issue(&self, reset: bool) -> Result<(Zeroizing<String>, Option<i64>)> {
         let mut tx = self.pool.begin().await?;
         self.email_lock(&mut tx, ADMIN_LOGIN).await?;
         let exists: bool =
@@ -89,17 +126,39 @@ impl Accounts {
         );
         let mut password = Zeroizing::new(SETUP_PREFIX.to_string());
         password.push_str(&generated());
-        sqlx::query("INSERT INTO instance_setup(context_sha256,token_sha256,expires_at) VALUES($1,$2,clock_timestamp()+make_interval(mins=>$3)) ON CONFLICT(singleton) DO UPDATE SET context_sha256=EXCLUDED.context_sha256,token_sha256=EXCLUDED.token_sha256,expires_at=EXCLUDED.expires_at,created_at=clock_timestamp()")
-            .bind(&self.context).bind(hash_key(&password)).bind(SETUP_TTL_MINUTES as i32)
+        let lifetime = exists.then_some(SETUP_TTL_MINUTES);
+        sqlx::query("INSERT INTO instance_setup(context_sha256,token_sha256,expires_at) VALUES($1,$2,CASE WHEN $3::int IS NULL THEN 'infinity'::timestamptz ELSE clock_timestamp()+make_interval(mins=>$3) END) ON CONFLICT(singleton) DO UPDATE SET context_sha256=EXCLUDED.context_sha256,token_sha256=EXCLUDED.token_sha256,expires_at=EXCLUDED.expires_at,created_at=clock_timestamp()")
+            .bind(&self.context).bind(hash_key(&password)).bind(lifetime.map(|m| m as i32))
             .execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(password)
+        Ok((password, lifetime))
     }
 
     /// (a setup password is waiting to be used, the built-in admin exists)
     pub(crate) async fn first_run_state(&self) -> Result<(bool, bool)> {
-        Ok(sqlx::query_as("SELECT EXISTS(SELECT 1 FROM instance_setup WHERE context_sha256=$1 AND expires_at>clock_timestamp()),EXISTS(SELECT 1 FROM native_credentials WHERE email=$2)")
-            .bind(&self.context).bind(ADMIN_LOGIN).fetch_one(&self.pool).await?)
+        Ok(sqlx::query_as(concat!(
+            "SELECT EXISTS(SELECT 1 FROM instance_setup WHERE context_sha256=$1 AND ",
+            usable!(),
+            "),EXISTS(SELECT 1 FROM native_credentials WHERE email=$2)"
+        ))
+        .bind(&self.context)
+        .bind(ADMIN_LOGIN)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// Why no setup password is waiting: setup is finished, or none was ever issued here.
+    async fn nothing_waiting(&self) -> Result<Refused> {
+        let admin: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM native_credentials WHERE email=$1)")
+                .bind(ADMIN_LOGIN)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(if admin {
+            Refused::Finished
+        } else {
+            Refused::NoneWaiting
+        })
     }
 
     pub(crate) async fn claim_setup(
@@ -107,16 +166,26 @@ impl Accounts {
         policy: &super::SignIn,
         setup: &str,
         chosen: Option<String>,
-    ) -> Result<Option<Claimed>> {
+    ) -> Result<Result<Claimed, Refused>> {
         if !valid_setup(setup) {
-            return Ok(None);
+            return Ok(Err(Refused::NotRecognized));
         }
         let digest = hash_key(setup);
-        // Only a live setup password earns password-hashing work.
-        let live: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM instance_setup WHERE token_sha256=$1 AND context_sha256=$2 AND expires_at>clock_timestamp())")
-            .bind(&digest).bind(&self.context).fetch_one(&self.pool).await?;
-        if !live {
-            return Ok(None);
+        // Only a usable setup password earns password-hashing work.
+        let waiting: Option<(bool, bool)> = sqlx::query_as(concat!(
+            "SELECT token_sha256=$1,",
+            usable!(),
+            " FROM instance_setup WHERE context_sha256=$2"
+        ))
+        .bind(&digest)
+        .bind(&self.context)
+        .fetch_optional(&self.pool)
+        .await?;
+        match waiting {
+            Some((true, true)) => {}
+            Some((true, false)) => return Ok(Err(Refused::Expired)),
+            Some((false, _)) => return Ok(Err(Refused::NotRecognized)),
+            None => return Ok(Err(self.nothing_waiting().await?)),
         }
         let generated_password = chosen.is_none().then(generated);
         let secret_text = match (&chosen, &generated_password) {
@@ -131,10 +200,18 @@ impl Accounts {
         let mut tx = self.pool.begin().await?;
         self.email_lock(&mut tx, ADMIN_LOGIN).await?;
         // The single-use decision. A concurrent claim finds the row already gone.
-        let claimed = sqlx::query("DELETE FROM instance_setup WHERE token_sha256=$1 AND context_sha256=$2 AND expires_at>clock_timestamp()")
-            .bind(&digest).bind(&self.context).execute(&mut *tx).await?.rows_affected() == 1;
+        let claimed = sqlx::query(concat!(
+            "DELETE FROM instance_setup WHERE token_sha256=$1 AND context_sha256=$2 AND ",
+            usable!()
+        ))
+        .bind(&digest)
+        .bind(&self.context)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+            == 1;
         if !claimed {
-            return Ok(None);
+            return Ok(Err(Refused::Finished));
         }
         let existing: Option<String> =
             sqlx::query_scalar("SELECT user_id FROM native_credentials WHERE email=$1")
@@ -200,7 +277,7 @@ impl Accounts {
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(Some(Claimed {
+        Ok(Ok(Claimed {
             session,
             password: generated_password,
             revision: epoch,
