@@ -18,7 +18,7 @@ import './styles.css';
 import { AccountPage } from './account';
 import { DevicePage } from './device';
 import { ProjectOverview } from './project-overview';
-import { SettingsPage } from './settings';
+import { SettingsScreen } from './features/instance-settings';
 import { SignalLibrary } from './signal-library';
 
 const brand = (name: string) => document.querySelector(`[data-brand="${name}"]`)?.textContent || '';
@@ -946,7 +946,7 @@ createRoot(document.getElementById('root')!).render(
     ) : location.pathname === '/app/device' ? (
       <DevicePage name={identity.name} />
     ) : location.pathname === '/app/settings' ? (
-      <SettingsPage name={identity.name} />
+      <SettingsScreen name={identity.name} />
     ) : (
       <App />
     )}

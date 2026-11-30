@@ -20,6 +20,7 @@ hex = "0.4.3"
 jsonwebtoken = { version = "10", features = ["aws_lc_rs"] }
 rand = "0.9"
 rroflow-core = { path = "../rroflow-core" }
+rroflow-registry = { path = "../rroflow-registry" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

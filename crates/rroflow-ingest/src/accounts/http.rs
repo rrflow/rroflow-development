@@ -55,11 +55,11 @@ pub(crate) async fn config(State(st): State<AppState>) -> Json<serde_json::Value
         None => (false, false),
     };
     let policy = match &st.accounts {
-        Some(a) => a.password_policy().await.ok(),
+        Some(a) => a.sign_in().await.ok(),
         None => None,
     };
     Json(
-        json!({"enabled":st.accounts.is_some(),"password_policy":policy,"first_run":first_run,"builtin_admin":builtin_admin,"signup_enabled":st.accounts.as_ref().is_some_and(|a|a.cfg.signup_enabled),
+        json!({"enabled":st.accounts.is_some(),"password_policy":policy.map(|p| p.password),"first_run":first_run,"builtin_admin":builtin_admin,"signup_enabled":policy.is_some_and(|p| p.signup),
         "recovery_enabled":st.accounts.as_ref().is_some_and(|a|a.cfg.smtp.is_some()),"federation_enabled":st.web.is_some(),
         "federation_label":st.brand.federation_label}),
     )
@@ -79,18 +79,22 @@ pub(crate) async fn request(
         Ok(a) => a,
         Err(r) => return *r,
     };
-    if a.cfg.smtp.is_none() || (input.purpose == Purpose::Register && !a.cfg.signup_enabled) {
+    let policy = match sign_in(a).await {
+        Ok(policy) => policy,
+        Err(r) => return *r,
+    };
+    if a.cfg.smtp.is_none() || (input.purpose == Purpose::Register && !policy.signup) {
         return unavailable();
     }
     let Some(email) = normalize_email(&input.email) else {
         return invalid();
     };
-    match a.allow("email", &email).await {
+    match a.allow(&policy, "email", &email).await {
         Ok(true) => {}
         Ok(false) => return limited(),
         Err(_) => return unavailable(),
     }
-    match a.request(&email, input.purpose).await {
+    match a.request(&policy, &email, input.purpose).await {
         Ok(()) => message(
             StatusCode::ACCEPTED,
             "If this address is eligible, an email will arrive with the next step.",
@@ -113,18 +117,22 @@ pub(crate) async fn login(
         Ok(a) => a,
         Err(r) => return *r,
     };
+    let policy = match sign_in(a).await {
+        Ok(policy) => policy,
+        Err(r) => return *r,
+    };
     let Some(email) = normalize_login(&input.email) else {
         return invalid();
     };
     if !within_limits(&input.password) {
         return invalid();
     }
-    match a.allow("login", &email).await {
+    match a.allow(&policy, "login", &email).await {
         Ok(true) => {}
         Ok(false) => return limited(),
         Err(_) => return unavailable(),
     }
-    match a.login(&email, input.password).await {
+    match a.login(&policy, &email, input.password).await {
         Ok(Some(token)) => {
             if let Some(old) = web_auth::cookie(&h, COOKIE)
                 && a.logout(old).await.is_err()
@@ -137,7 +145,7 @@ pub(crate) async fn login(
                 return unavailable();
             }
             let mut r = message(StatusCode::OK, "Signed in.");
-            web_auth::set_cookie(&mut r, COOKIE, &token, a.cfg.session_ttl_seconds as u64);
+            web_auth::set_cookie(&mut r, COOKIE, &token, policy.session_seconds as u64);
             web_auth::set_cookie(&mut r, web_auth::SESSION, "", 0);
             r
         }
@@ -166,15 +174,19 @@ pub(crate) async fn complete(
     if !valid_secret(&input.token, ACTION_PREFIX) {
         return invalid();
     }
-    if let Err(refused) = check_new_password(a, &input.password).await {
+    let policy = match sign_in(a).await {
+        Ok(policy) => policy,
+        Err(r) => return *r,
+    };
+    if let Err(refused) = check_new_password(&policy, &input.password) {
         return *refused;
     }
-    match a.allow("complete", &hash_key(&input.token)).await {
+    match a.allow(&policy, "complete", &hash_key(&input.token)).await {
         Ok(true) => {}
         Ok(false) => return limited(),
         Err(_) => return unavailable(),
     }
-    match a.complete(&input.token, input.password).await {
+    match a.complete(&policy, &input.token, input.password).await {
         Ok(true) => message(StatusCode::OK, "Password saved. Sign in to continue."),
         Ok(false) => message(
             StatusCode::BAD_REQUEST,
@@ -190,6 +202,10 @@ fn private(value: serde_json::Value) -> Response {
         .insert("cache-control", "no-store".parse().unwrap());
     r
 }
+/// The sign-in settings for this request, or the unavailable response.
+async fn sign_in(a: &Accounts) -> Result<SignIn, Box<Response>> {
+    a.sign_in().await.map_err(|_| Box::new(unavailable()))
+}
 fn setup_refused() -> Response {
     message(
         StatusCode::UNAUTHORIZED,
@@ -197,11 +213,8 @@ fn setup_refused() -> Response {
     )
 }
 /// Refuses a new password the instance's rule does not accept, and says what the rule is.
-async fn check_new_password(a: &Accounts, password: &str) -> Result<(), Box<Response>> {
-    let policy = a
-        .password_policy()
-        .await
-        .map_err(|_| Box::new(unavailable()))?;
+fn check_new_password(sign_in: &SignIn, password: &str) -> Result<(), Box<Response>> {
+    let policy = sign_in.password;
     if policy.accepts(password) {
         return Ok(());
     }
@@ -231,15 +244,19 @@ pub(crate) async fn first_run(
         Ok(a) => a,
         Err(r) => return *r,
     };
+    let policy = match sign_in(a).await {
+        Ok(policy) => policy,
+        Err(r) => return *r,
+    };
     let supplied = input.password.trim();
     if let Some(chosen) = &input.new_password
-        && let Err(refused) = check_new_password(a, chosen).await
+        && let Err(refused) = check_new_password(&policy, chosen)
     {
         return *refused;
     }
     // No attempt limit: a guess costs one digest lookup, and a shared limit would let
     // anonymous guesses lock the real password out.
-    match a.claim_setup(supplied, input.new_password).await {
+    match a.claim_setup(&policy, supplied, input.new_password).await {
         Ok(Some(claimed)) => {
             // Best effort. The claim has committed and this response is the only copy of
             // the new password, so a failed cleanup must not lose it.
@@ -259,7 +276,7 @@ pub(crate) async fn first_run(
                 &mut r,
                 COOKIE,
                 &claimed.session,
-                a.cfg.session_ttl_seconds as u64,
+                policy.session_seconds as u64,
             );
             web_auth::set_cookie(&mut r, web_auth::SESSION, "", 0);
             r

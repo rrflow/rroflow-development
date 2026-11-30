@@ -104,6 +104,7 @@ impl Accounts {
 
     pub(crate) async fn claim_setup(
         &self,
+        policy: &super::SignIn,
         setup: &str,
         chosen: Option<String>,
     ) -> Result<Option<Claimed>> {
@@ -181,7 +182,7 @@ impl Accounts {
                 .bind(&user)
                 .fetch_one(&mut *tx)
                 .await?;
-        let session = self.open_session(&mut tx, &user, epoch).await?;
+        let session = self.open_session(&mut tx, policy, &user, epoch).await?;
         // A password the person chose needs no "did you save it" step.
         if generated_password.is_some() {
             sqlx::query("UPDATE native_credentials SET unsaved_session_sha256=$2 WHERE user_id=$1")

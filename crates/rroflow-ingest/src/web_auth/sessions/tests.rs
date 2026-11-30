@@ -471,6 +471,7 @@ async fn oauth_callback_issues_only_an_opaque_cookie_and_persists_verified_membe
     .unwrap();
     let native_token = native
         .login(
+            &crate::accounts::settings::SignIn::fixture(),
             "switch@example.test",
             "a long switching test password".into(),
         )

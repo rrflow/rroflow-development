@@ -11,4 +11,5 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/app/settings", get(super::page))
         .route("/assets/member-console/app.js", get(super::script))
         .route("/assets/member-console/index.css", get(super::style))
+        .route("/assets/member-console/{file}", get(super::chunk))
 }

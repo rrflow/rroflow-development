@@ -18,8 +18,10 @@ pub(crate) mod device;
 pub(crate) mod device_http;
 pub(crate) mod first_run;
 pub(crate) mod http;
+pub(crate) mod settings;
 pub use device::{DeviceClient, DeviceConfig};
 pub use first_run::{SETUP_TTL_MINUTES, SetupPassword, issue_setup_password};
+use settings::SignIn;
 mod mail;
 pub use mail::{MailWorker, SmtpConfig};
 pub(crate) const ISSUER: &str = "rroflow:native:v1";
@@ -32,17 +34,9 @@ const PASSWORD_PROFILE: &str = "$argon2id$v=19$m=19456,t=2,p=1$";
 pub struct AccountConfig {
     pub origin: String,
     pub encryption_keys_file: PathBuf,
-    /// Deliberately off until delivery and public-signup review are qualified.
-    pub signup_enabled: bool,
-    pub action_ttl_seconds: i64,
-    pub session_ttl_seconds: i64,
     pub password_concurrency: usize,
-    pub sessions_per_user: i64,
     pub max_pending_emails: i64,
     pub mail_poll_seconds: u64,
-    /// Shared across instances, per ten-minute window and operation.
-    pub global_attempts: i32,
-    pub email_attempts: i32,
     pub smtp: Option<SmtpConfig>,
     pub device: Option<DeviceConfig>,
 }
@@ -51,15 +45,9 @@ impl Default for AccountConfig {
         Self {
             origin: String::new(),
             encryption_keys_file: PathBuf::new(),
-            signup_enabled: false,
-            action_ttl_seconds: 1800,
-            session_ttl_seconds: 86400,
             password_concurrency: 4,
-            sessions_per_user: 10,
             max_pending_emails: 5000,
             mail_poll_seconds: 5,
-            global_attempts: 300,
-            email_attempts: 5,
             smtp: None,
             device: None,
         }
@@ -159,14 +147,9 @@ impl Accounts {
             "native accounts need a canonical HTTPS origin, or http://localhost for a local install"
         );
         ensure!(
-            (300..=86400).contains(&cfg.action_ttl_seconds)
-                && (300..=2592000).contains(&cfg.session_ttl_seconds)
-                && (1..=16).contains(&cfg.password_concurrency)
-                && (1..=100).contains(&cfg.sessions_per_user)
+            (1..=16).contains(&cfg.password_concurrency)
                 && (1..=100000).contains(&cfg.max_pending_emails)
-                && (1..=3600).contains(&cfg.mail_poll_seconds)
-                && (1..=100000).contains(&cfg.global_attempts)
-                && (1..=100).contains(&cfg.email_attempts),
+                && (1..=3600).contains(&cfg.mail_poll_seconds),
             "native account limits are out of range"
         );
         if let Some(smtp) = &cfg.smtp {
@@ -175,10 +158,6 @@ impl Accounts {
         if let Some(device) = &cfg.device {
             device.validate()?;
         }
-        ensure!(
-            !cfg.signup_enabled || cfg.smtp.is_some(),
-            "signup requires configured email delivery"
-        );
         let mut cfg = cfg.clone();
         cfg.origin = cfg.origin.trim_end_matches('/').to_string();
         let dummy = Argon2::default()
@@ -238,12 +217,17 @@ impl Accounts {
     }
 
     /// Store-level abuse bounds are shared across processes; denied requests don't grow the table.
-    pub(crate) async fn allow(&self, operation: &str, subject: &str) -> Result<bool> {
+    pub(crate) async fn allow(
+        &self,
+        policy: &SignIn,
+        operation: &str,
+        subject: &str,
+    ) -> Result<bool> {
         self.allow_limits(
             operation,
             subject,
-            self.cfg.global_attempts,
-            self.cfg.email_attempts,
+            policy.instance_attempts,
+            policy.address_attempts,
         )
         .await
     }
@@ -317,13 +301,18 @@ impl Accounts {
         .expect("fixed tuple serialization")
     }
     /// Returns no token to the requester. Ownership proof goes only to the mailbox.
-    pub(crate) async fn request(&self, email: &str, purpose: Purpose) -> Result<()> {
+    pub(crate) async fn request(
+        &self,
+        policy: &SignIn,
+        email: &str,
+        purpose: Purpose,
+    ) -> Result<()> {
         ensure!(
             normalize_email(email).as_deref() == Some(email),
             "invalid normalized address"
         );
         ensure!(
-            purpose != Purpose::Register || self.cfg.signup_enabled,
+            purpose != Purpose::Register || policy.signup,
             "registration disabled"
         );
         ensure!(self.cfg.smtp.is_some(), "email delivery is not configured");
@@ -364,7 +353,7 @@ impl Accounts {
         let digest = hash_key(&token);
         let expiry: i64 =
             sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint + $1")
-                .bind(self.cfg.action_ttl_seconds)
+                .bind(policy.link_seconds)
                 .fetch_one(&mut *tx)
                 .await?;
         let key = self.cipher.active();
@@ -379,19 +368,12 @@ impl Accounts {
         Ok(())
     }
 
-    pub(crate) async fn password_policy(&self) -> Result<PasswordPolicy> {
-        let key = crate::settings::PASSWORD_MIN_LENGTH;
-        let min = crate::settings::integer(&self.pool, key).await? as usize;
-        let (low, high) = crate::settings::recommended_range(key).unwrap_or((0, 0));
-        Ok(PasswordPolicy {
-            min,
-            max: MAX_PASSWORD_CHARS,
-            recommended_min: low as usize,
-            recommended_max: high as usize,
-        })
-    }
-
-    pub(crate) async fn complete(&self, token: &str, password: String) -> Result<bool> {
+    pub(crate) async fn complete(
+        &self,
+        policy: &SignIn,
+        token: &str,
+        password: String,
+    ) -> Result<bool> {
         if !valid_secret(token, ACTION_PREFIX) || !within_limits(&password) {
             return Ok(false);
         }
@@ -414,7 +396,7 @@ impl Accounts {
             return Ok(false);
         };
         if purpose == "register" {
-            if !self.cfg.signup_enabled {
+            if !policy.signup {
                 return Ok(false);
             }
             let exists: bool = sqlx::query_scalar(
@@ -464,7 +446,12 @@ impl Accounts {
         Ok(true)
     }
 
-    pub(crate) async fn login(&self, email: &str, password: String) -> Result<Option<String>> {
+    pub(crate) async fn login(
+        &self,
+        policy: &SignIn,
+        email: &str,
+        password: String,
+    ) -> Result<Option<String>> {
         let row: Option<(String, String, i64)> = sqlx::query_as(
             "SELECT user_id,password_phc,credential_epoch FROM native_credentials WHERE email=$1",
         )
@@ -495,7 +482,7 @@ impl Accounts {
             .execute(&mut *tx)
             .await?;
         audit(&mut tx, &user, "account.signed_in").await?;
-        let token = self.open_session(&mut tx, &user, epoch).await?;
+        let token = self.open_session(&mut tx, policy, &user, epoch).await?;
         tx.commit().await?;
         Ok(Some(token))
     }
@@ -504,6 +491,7 @@ impl Accounts {
     async fn open_session(
         &self,
         tx: &mut Transaction<'_, Postgres>,
+        policy: &SignIn,
         user: &str,
         epoch: i64,
     ) -> Result<String> {
@@ -514,10 +502,10 @@ impl Accounts {
         .execute(&mut **tx)
         .await?;
         sqlx::query("DELETE FROM native_sessions WHERE session_sha256 IN (SELECT session_sha256 FROM native_sessions WHERE user_id=$1 ORDER BY created_at DESC,session_sha256 OFFSET $2)")
-            .bind(user).bind(self.cfg.sessions_per_user-1).execute(&mut **tx).await?;
+            .bind(user).bind(policy.sessions_per_person - 1).execute(&mut **tx).await?;
         let token = secret(SESSION_PREFIX);
         sqlx::query("INSERT INTO native_sessions(session_sha256,context_sha256,user_id,credential_epoch,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+make_interval(secs=>$5))")
-            .bind(hash_key(&token)).bind(&self.context).bind(user).bind(epoch).bind(self.cfg.session_ttl_seconds as f64)
+            .bind(hash_key(&token)).bind(&self.context).bind(user).bind(epoch).bind(policy.session_seconds as f64)
             .execute(&mut **tx).await?;
         Ok(token)
     }

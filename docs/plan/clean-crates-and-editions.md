@@ -209,6 +209,11 @@ base URL change.
    pooled allowances and their tests, under a reviewed migration plan.
 5. **Registry v2** (`rroflow-registry`, `rroflow-secrets`), then move the file sections into the
    panel. This is also what the signal builder screen and the gateway build on.
+   **Started 2026-11-29**, on the owner's go-ahead to build the gateway ourselves, because the
+   gateway needs it and it needs no owner decision: `rroflow-registry` ships integer, duration and
+   on/off kinds, reported states and one-revision snapshots, and the sign-in group has moved into
+   the panel ([instance settings v1](../spec/instance-settings-v1.md)). Next: secret fields
+   (`rroflow-secrets`), choices, text and URLs, and the email group.
 6. **Signal definition contract v1,** then the signal builder: the product core's order.
 7. **Gateway:** `rroflow-gateway`.
 8. **The cloud on top.**

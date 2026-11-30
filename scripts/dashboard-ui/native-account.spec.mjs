@@ -366,9 +366,18 @@ test('an admin chooses their own password at first run and sets the minimum in S
       'aria-pressed',
       'true',
     );
+    // Every sign-in setting is in the panel, with its default shown as the default.
+    await expect(page.getByText('Stay signed in for', { exact: true })).toBeVisible();
+    await expect(page.getByText('Using the default.').first()).toBeVisible();
     await page.getByRole('button', { name: '15 (recommended)', exact: true }).click();
+    await page.getByRole('button', { name: '8 hours', exact: true }).click();
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('Settings saved');
+    await expect(page.getByRole('status')).toContainText('2 changes');
+    await expect(page.getByRole('button', { name: '8 hours', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
         .violations,

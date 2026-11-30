@@ -51,7 +51,6 @@ export async function nativeFixture(
     ? `[accounts]
 origin = "${origin}"
 encryption_keys_file = ${tomlPath(keyFile)}
-signup_enabled = true
 [accounts.smtp]
 host = "smtp.example.test"
 port = 587
@@ -170,6 +169,11 @@ federation_label = ${JSON.stringify(providerLabel)}
       error.bindFailed = /bind 127\.0\.0\.1:\d+/.test(stderr);
       throw error;
     }
+    // Open signup is a panel setting, saved here as an admin would save it.
+    if (native)
+      await sql.query(
+        `INSERT INTO instance_settings(singleton,document,revision) VALUES(true,'{"signup_enabled":true}',1)`,
+      );
     return {
       origin,
       base,
