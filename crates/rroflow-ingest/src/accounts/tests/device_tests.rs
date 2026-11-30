@@ -382,7 +382,7 @@ async fn reset_membership_and_device_revocation_take_effect_without_auth_cache()
     );
     let (_, token, _) = connect(&f, &a, &session, &project).await;
     let reset = f.token(&a, EMAIL, Purpose::Reset).await;
-    assert!(a.complete(&reset, NEW_PASSWORD.into()).await.unwrap());
+    assert!(complete(&a, &reset, NEW_PASSWORD).await);
     assert!(
         a.device_subject(&token.access_token)
             .await
@@ -394,7 +394,7 @@ async fn reset_membership_and_device_revocation_take_effect_without_auth_cache()
             .await,
         "invalid_grant",
     );
-    let session = a.login(EMAIL, NEW_PASSWORD.into()).await.unwrap().unwrap();
+    let session = login(&a, EMAIL, NEW_PASSWORD).await.unwrap();
     let (_, token, _) = connect(&f, &a, &session, &project).await;
     sqlx::query("UPDATE organization_members SET role='viewer' WHERE organization_id=(SELECT organization_id FROM devspaces WHERE id=$1)").bind(&project).execute(&f.pool).await.unwrap();
     assert!(

@@ -5,6 +5,7 @@
 | Path | What it is | State |
 |---|---|---|
 | [`crates/rroflow-core`](crates/rroflow-core) | `rroflow.turn/v1` record and behaviour signals v0 (deterministic, with evidence) | Working; signals measured on real Claude Code and Codex sessions |
+| [`crates/rroflow-registry`](crates/rroflow-registry) | Settings registry: every setting an admin changes in the panel, described once, validated and resolved with the reason for each value. No I/O | Working for numbers, durations and on/off settings; sign-in settings use it |
 | [`crates/rroflow-cli`](crates/rroflow-cli) | `rroflow`, the SDK: reads Claude Code and Codex sessions, evaluates signals locally, sends to your rroflow.ai devspace (or Raindrop); `login` with your Shippin account; `doctor` | Working; released for Windows and Linux, x86_64 and ARM64 |
 | [`crates/rroflow-ingest`](crates/rroflow-ingest) | rroflow.ai ingest: Postgres store, devspaces owned by Nomen accounts, signal catalogue and per-devspace settings, dashboard | Implemented and locally tested; Texas identity, deployment and public account flow not verified |
 | [`site`](site) | Public Astro page at `/`, member workspace at `/app`; embedded in the Rust service | Built and tested in development; public signup, entitlements and live Texas acceptance remain open |

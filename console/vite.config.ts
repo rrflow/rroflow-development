@@ -5,6 +5,8 @@ export default defineConfig({
   base: '/assets/member-console/',
   build: {
     manifest: true,
+    // Lazy screens share the entry's only dependency (React), so there is nothing to preload.
+    modulePreload: false,
     assetsInlineLimit: 0,
     sourcemap: false,
     rolldownOptions: {

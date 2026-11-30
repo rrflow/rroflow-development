@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rroflow-core", "crates/rroflow-cli", "crates/rroflow-ingest"]
+members = ["crates/rroflow-core", "crates/rroflow-registry", "crates/rroflow-cli", "crates/rroflow-ingest"]
 
 [workspace.package]
 edition = "2024"

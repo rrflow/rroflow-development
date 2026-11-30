@@ -81,6 +81,30 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Parses the TOML file. A key that has moved to the panel is refused with where it went,
+    /// so an old file fails loudly instead of being half applied.
+    pub fn parse(text: &str) -> anyhow::Result<Self> {
+        let table: toml::Table = toml::from_str(text)?;
+        if let Some(accounts) = table.get("accounts").and_then(toml::Value::as_table) {
+            let moved: Vec<String> = crate::accounts::settings::MOVED_TO_PANEL
+                .iter()
+                .filter(|(file_key, _)| accounts.contains_key(*file_key))
+                .map(|(file_key, key)| {
+                    let label = crate::settings::REGISTRY
+                        .definition(key)
+                        .map_or(*key, |setting| setting.label);
+                    format!("[accounts] {file_key} (now \"{label}\")")
+                })
+                .collect();
+            anyhow::ensure!(
+                moved.is_empty(),
+                "these settings moved to Settings in the console (/app/settings); remove them from the file: {}",
+                moved.join(", ")
+            );
+        }
+        Ok(table.try_into()?)
+    }
+
     pub fn validate_authentication(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.nomen.is_some()

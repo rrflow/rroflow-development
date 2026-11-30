@@ -338,6 +338,7 @@ pub const ROUTES: &[(&str, &str, Access)] = &[
     ("GET", "/assets/dashboard-sdk.js", Public),
     ("GET", "/assets/member-console/app.js", Public),
     ("GET", "/assets/member-console/index.css", Public),
+    ("GET", "/assets/member-console/{file}", Public),
     ("GET", "/assets/brand.css", Public),
     ("GET", "/assets/public.css", Public),
     ("GET", "/assets/public.js", Public),

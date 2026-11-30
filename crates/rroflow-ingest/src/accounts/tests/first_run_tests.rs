@@ -7,7 +7,7 @@ const STATUS: &str = "/auth/native/password/status";
 const SAVED: &str = "/auth/native/password/saved";
 const REPLACE: &str = "/auth/native/password/replace";
 
-fn session(set_cookie: &Option<String>) -> String {
+pub(super) fn session(set_cookie: &Option<String>) -> String {
     set_cookie
         .as_deref()
         .unwrap()
@@ -26,7 +26,7 @@ async fn claim(app: &Router, setup: &str) -> (StatusCode, Value, Option<String>)
     )
     .await
 }
-async fn sign_in(app: &Router, password: &str) -> (StatusCode, Value, Option<String>) {
+pub(super) async fn sign_in(app: &Router, password: &str) -> (StatusCode, Value, Option<String>) {
     rpc(
         app,
         LOGIN,
@@ -117,7 +117,13 @@ async fn only_one_concurrent_claim_wins_and_an_expired_password_is_refused() {
     };
     let a = f.accounts();
     let setup = a.issue_setup(false).await.unwrap();
-    let (first, second) = tokio::join!(a.claim_setup(&setup, None), a.claim_setup(&setup, None));
+    let (first, second) = {
+        let p = signin();
+        tokio::join!(
+            a.claim_setup(&p, &setup, None),
+            a.claim_setup(&p, &setup, None)
+        )
+    };
     let wins = [first.unwrap(), second.unwrap()]
         .iter()
         .filter(|c| c.is_some())
@@ -134,7 +140,12 @@ async fn only_one_concurrent_claim_wins_and_an_expired_password_is_refused() {
         .execute(&f.pool)
         .await
         .unwrap();
-    assert!(a.claim_setup(&setup, None).await.unwrap().is_none());
+    assert!(
+        a.claim_setup(&signin(), &setup, None)
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(!a.first_run_state().await.unwrap().0);
     drop(a);
     f.close().await;
@@ -149,7 +160,12 @@ async fn issuing_replaces_an_unused_password_and_reset_recovers_a_lost_admin() {
     let app = f.app().await;
     let stale = a.issue_setup(false).await.unwrap();
     let setup = a.issue_setup(false).await.unwrap();
-    assert!(a.claim_setup(&stale, None).await.unwrap().is_none());
+    assert!(
+        a.claim_setup(&signin(), &stale, None)
+            .await
+            .unwrap()
+            .is_none()
+    );
     let (_, body, cookie) = claim(&app, &setup).await;
     let lost = body["password"].as_str().unwrap().to_string();
     let cookie = session(&cookie);
@@ -339,7 +355,10 @@ async fn only_the_browser_given_a_password_can_replace_it_and_that_evicts_everyo
             .await
             .unwrap();
     let mut tx = f.pool.begin().await.unwrap();
-    let other = a.open_session(&mut tx, &user, epoch).await.unwrap();
+    let other = a
+        .open_session(&mut tx, &signin(), &user, epoch)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let other = format!("{}={other}", http::COOKIE);
 
@@ -407,10 +426,11 @@ async fn reset_reports_connection_keys_that_still_work() {
 
 #[tokio::test]
 async fn anonymous_guesses_cannot_use_up_first_run_sign_in() {
-    let Some(mut f) = Fixture::new().await else {
+    let Some(f) = Fixture::new().await else {
         return;
     };
-    f.cfg.accounts.as_mut().unwrap().global_attempts = 2;
+    f.save(serde_json::json!({crate::accounts::settings::INSTANCE_ATTEMPTS: 2}))
+        .await;
     let a = f.accounts();
     let app = f.app().await;
     let setup = a.issue_setup(false).await.unwrap();
@@ -423,9 +443,9 @@ async fn anonymous_guesses_cannot_use_up_first_run_sign_in() {
     f.close().await;
 }
 
-const SETTINGS: &str = "/v1/instance/settings";
+pub(super) const SETTINGS: &str = "/v1/instance/settings";
 
-async fn claim_with(
+pub(super) async fn claim_with(
     app: &Router,
     setup: &str,
     chosen: &str,

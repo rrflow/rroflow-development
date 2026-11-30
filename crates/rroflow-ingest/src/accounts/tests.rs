@@ -11,11 +11,26 @@ use tower::ServiceExt;
 
 mod device_tests;
 mod first_run_tests;
+mod settings_tests;
 
 const ORIGIN: &str = "https://accounts.example.test";
 const PASSWORD: &str = "a long private test phrase";
 const NEW_PASSWORD: &str = "a different long test phrase";
 const EMAIL: &str = "member@example.test";
+/// The sign-in settings the fixture saves: the defaults, with open signup on.
+fn signin() -> settings::SignIn {
+    settings::SignIn::fixture()
+}
+/// Completes an emailed link with the settings saved in the panel.
+async fn complete(a: &Accounts, token: &str, password: &str) -> bool {
+    let policy = a.sign_in().await.unwrap();
+    a.complete(&policy, token, password.into()).await.unwrap()
+}
+/// Signs in with the settings saved in the panel.
+async fn login(a: &Accounts, email: &str, password: &str) -> Option<String> {
+    let policy = a.sign_in().await.unwrap();
+    a.login(&policy, email, password.into()).await.unwrap()
+}
 struct Fixture {
     admin: PgPool,
     pool: PgPool,
@@ -56,7 +71,6 @@ impl Fixture {
             accounts: Some(AccountConfig {
                 origin: ORIGIN.into(),
                 encryption_keys_file: key,
-                signup_enabled: true,
                 smtp: Some(SmtpConfig {
                     host: "smtp.example.test".into(),
                     port: 587,
@@ -70,13 +84,23 @@ impl Fixture {
         let Store::Postgres(pg) = cfg.open_store().await.unwrap() else {
             unreachable!()
         };
-        Some(Self {
+        let fixture = Self {
             admin,
             pool: pg.pool,
             schema,
             cfg,
             _dir: dir,
-        })
+        };
+        fixture.save(json!({settings::SIGNUP_ENABLED: true})).await;
+        Some(fixture)
+    }
+    /// Saves instance settings directly, as an admin would in the panel.
+    async fn save(&self, values: Value) {
+        sqlx::query("INSERT INTO instance_settings(singleton,document,revision) VALUES(true,$1,1) ON CONFLICT(singleton) DO UPDATE SET document=instance_settings.document||$1,revision=instance_settings.revision+1")
+            .bind(values)
+            .execute(&self.pool)
+            .await
+            .unwrap();
     }
     fn accounts(&self) -> Accounts {
         Accounts::new(self.cfg.accounts.as_ref().unwrap(), self.pool.clone()).unwrap()
@@ -89,7 +113,7 @@ impl Fixture {
         )
     }
     async fn token(&self, a: &Accounts, email: &str, purpose: Purpose) -> String {
-        a.request(email, purpose).await.unwrap();
+        a.request(&signin(), email, purpose).await.unwrap();
         self.take_mail(a).await
     }
     async fn take_mail(&self, a: &Accounts) -> String {
@@ -108,8 +132,8 @@ impl Fixture {
     }
     async fn register(&self, a: &Accounts, email: &str) -> String {
         let token = self.token(a, email, Purpose::Register).await;
-        assert!(a.complete(&token, PASSWORD.into()).await.unwrap());
-        a.login(email, PASSWORD.into()).await.unwrap().unwrap()
+        assert!(complete(a, &token, PASSWORD).await);
+        login(a, email, PASSWORD).await.unwrap()
     }
     async fn close(self) {
         self.pool.close().await;
@@ -351,7 +375,7 @@ async fn recovery_invalidates_every_old_session_and_link_without_linking_federat
         .await
         .unwrap();
     let old = f.register(&a, EMAIL).await;
-    let second = a.login(EMAIL, PASSWORD.into()).await.unwrap().unwrap();
+    let second = login(&a, EMAIL, PASSWORD).await.unwrap();
     let native = a.subject(&old).await.unwrap().unwrap();
     let member = pg.account_project(ISSUER, &native).await.unwrap();
     assert_ne!(other.user, member.user);
@@ -363,17 +387,16 @@ async fn recovery_invalidates_every_old_session_and_link_without_linking_federat
     );
     let reset = f.token(&a, EMAIL, Purpose::Reset).await;
     let stale = f.token(&a, EMAIL, Purpose::Reset).await;
-    assert!(a.complete(&reset, NEW_PASSWORD.into()).await.unwrap());
+    assert!(complete(&a, &reset, NEW_PASSWORD).await);
     assert!(a.subject(&old).await.unwrap().is_none());
     assert!(a.subject(&second).await.unwrap().is_none());
-    assert!(!a.complete(&reset, PASSWORD.into()).await.unwrap());
-    assert!(!a.complete(&stale, PASSWORD.into()).await.unwrap());
-    assert!(a.login(EMAIL, PASSWORD.into()).await.unwrap().is_none());
-    assert!(a.login(EMAIL, NEW_PASSWORD.into()).await.unwrap().is_some());
+    assert!(!complete(&a, &reset, PASSWORD).await);
+    assert!(!complete(&a, &stale, PASSWORD).await);
+    assert!(login(&a, EMAIL, PASSWORD).await.is_none());
+    assert!(login(&a, EMAIL, NEW_PASSWORD).await.is_some());
     assert!(
-        a.login("unknown@example.test", NEW_PASSWORD.into())
+        login(&a, "unknown@example.test", NEW_PASSWORD)
             .await
-            .unwrap()
             .is_none()
     );
     drop((a, pg));
@@ -386,7 +409,9 @@ async fn mail_failure_retries_ciphertext_and_tampering_never_delivers_a_link() {
         return;
     };
     let a = f.accounts();
-    a.request(EMAIL, Purpose::Register).await.unwrap();
+    a.request(&signin(), EMAIL, Purpose::Register)
+        .await
+        .unwrap();
     let ciphertext: Vec<u8> = sqlx::query_scalar("SELECT ciphertext FROM native_mail_outbox")
         .fetch_one(&f.pool)
         .await
@@ -411,8 +436,8 @@ async fn mail_failure_retries_ciphertext_and_tampering_never_delivers_a_link() {
     .await
     .unwrap();
     let token = f.take_mail(&a).await;
-    assert!(a.complete(&token, PASSWORD.into()).await.unwrap());
-    a.request("second@example.test", Purpose::Register)
+    assert!(complete(&a, &token, PASSWORD).await);
+    a.request(&signin(), "second@example.test", Purpose::Register)
         .await
         .unwrap();
     sqlx::query("UPDATE native_actions SET email='altered@example.test'")
@@ -445,87 +470,6 @@ async fn mail_failure_retries_ciphertext_and_tampering_never_delivers_a_link() {
     f.close().await;
 }
 
-#[tokio::test]
-async fn durable_limits_expiry_origin_binding_and_storage_failure_are_enforced() {
-    let Some(mut f) = Fixture::new().await else {
-        return;
-    };
-    let cfg = f.cfg.accounts.as_mut().unwrap();
-    cfg.email_attempts = 2;
-    cfg.sessions_per_user = 1;
-    cfg.max_pending_emails = 1;
-    let a = f.accounts();
-    let b = f.accounts();
-    let (x, y, z) = tokio::join!(
-        a.allow("login", EMAIL),
-        b.allow("login", EMAIL),
-        a.allow("login", EMAIL)
-    );
-    assert_eq!(
-        [x.unwrap(), y.unwrap(), z.unwrap()]
-            .into_iter()
-            .filter(|x| *x)
-            .count(),
-        2
-    );
-    let token = f.token(&a, EMAIL, Purpose::Register).await;
-    assert!(
-        a.request("another@example.test", Purpose::Register)
-            .await
-            .is_err()
-    );
-    assert!(a.complete(&token, PASSWORD.into()).await.unwrap());
-    let first = a.login(EMAIL, PASSWORD.into()).await.unwrap().unwrap();
-    let second = b.login(EMAIL, PASSWORD.into()).await.unwrap().unwrap();
-    assert!(a.subject(&first).await.unwrap().is_none());
-    assert!(a.subject(&second).await.unwrap().is_some());
-    let mut moved = a.cfg.clone();
-    moved.origin = "https://different.example.test".into();
-    assert!(
-        Accounts::new(&moved, f.pool.clone())
-            .unwrap()
-            .subject(&second)
-            .await
-            .unwrap()
-            .is_none()
-    );
-    sqlx::query("UPDATE native_sessions SET expires_at=clock_timestamp()-interval '1 second'")
-        .execute(&f.pool)
-        .await
-        .unwrap();
-    assert!(a.subject(&second).await.unwrap().is_none());
-    let app = f.app().await;
-    let token = a.login(EMAIL, PASSWORD.into()).await.unwrap().unwrap();
-    // The app owns an independent pool; explicitly close that pool to prove a storage outage isn't 401.
-    let store = Arc::new(f.cfg.open_store().await.unwrap());
-    let st = AppState::new(&f.cfg, store).unwrap();
-    st.accounts.as_ref().unwrap().pool.close().await;
-    let down = crate::router(st, f.cfg.max_body_bytes);
-    let cookie = format!("{}={token}", http::COOKIE);
-    assert_eq!(
-        rpc(&down, "/v1/me", None, Some(&cookie), None).await.0,
-        StatusCode::SERVICE_UNAVAILABLE
-    );
-    assert_eq!(
-        rpc(
-            &down,
-            "/auth/logout",
-            Some(json!({})),
-            Some(&cookie),
-            Some(ORIGIN)
-        )
-        .await
-        .0,
-        StatusCode::SERVICE_UNAVAILABLE
-    );
-    assert_eq!(
-        rpc(&app, "/v1/me", None, Some(&cookie), None).await.0,
-        StatusCode::OK
-    );
-    drop((a, b, app, down));
-    f.close().await;
-}
-
 #[test]
 fn native_inputs_preserve_email_identity_and_reject_unbounded_passwords() {
     assert_eq!(
@@ -553,7 +497,8 @@ fn native_inputs_preserve_email_identity_and_reject_unbounded_passwords() {
     assert!(!strict.accepts("Welcome1"));
     assert!(strict.accepts(PASSWORD));
     assert!(within_limits("x"), "signing in never applies the minimum");
-    assert!(!AccountConfig::default().signup_enabled);
+    let defaults = crate::settings::REGISTRY.resolve(&serde_json::Map::new(), 0, |_| true);
+    assert_eq!(defaults.boolean(settings::SIGNUP_ENABLED), Ok(false));
 }
 
 #[tokio::test]
@@ -568,9 +513,10 @@ async fn configuration_refuses_unsafe_origins_and_password_work_is_bounded() {
     assert!(Accounts::new(&cfg, f.pool.clone()).is_err());
     cfg = a.cfg.clone();
     cfg.smtp = None;
-    assert!(Accounts::new(&cfg, f.pool.clone()).is_err());
-    cfg.signup_enabled = false;
-    assert!(Accounts::new(&cfg, f.pool.clone()).is_ok());
+    // Without email delivery, saved open signup stays off rather than refusing to start.
+    let without_mail = Accounts::new(&cfg, f.pool.clone()).unwrap();
+    assert!(!without_mail.sign_in().await.unwrap().signup);
+    assert!(a.sign_in().await.unwrap().signup);
     cfg = a.cfg.clone();
     cfg.password_concurrency = 0;
     assert!(Accounts::new(&cfg, f.pool.clone()).is_err());
@@ -634,7 +580,7 @@ async fn expiry_and_password_epoch_are_rechecked_after_lock_waits() {
     let task = {
         let a = a.clone();
         let token = token.clone();
-        tokio::spawn(async move { a.complete(&token, PASSWORD.into()).await })
+        tokio::spawn(async move { a.complete(&signin(), &token, PASSWORD.into()).await })
     };
     wait_for_lock(&f).await;
     sqlx::query("UPDATE native_actions SET expires_at=date_trunc('second',clock_timestamp())-interval '1 second'")
@@ -657,13 +603,13 @@ async fn expiry_and_password_epoch_are_rechecked_after_lock_waits() {
         .unwrap();
     let task = {
         let a = a.clone();
-        tokio::spawn(async move { a.login(EMAIL, PASSWORD.into()).await })
+        tokio::spawn(async move { a.login(&signin(), EMAIL, PASSWORD.into()).await })
     };
     wait_for_lock(&f).await;
     sqlx::query("UPDATE native_credentials SET password_phc=$2,credential_epoch=credential_epoch+1 WHERE email=$1").bind(EMAIL).bind(phc).execute(&mut *hold).await.unwrap();
     hold.commit().await.unwrap();
     assert!(task.await.unwrap().unwrap().is_none());
-    assert!(a.login(EMAIL, NEW_PASSWORD.into()).await.unwrap().is_some());
+    assert!(login(&a, EMAIL, NEW_PASSWORD).await.is_some());
     drop(a);
     f.close().await;
 }
@@ -674,7 +620,9 @@ async fn requesting_mail_does_not_hold_expired_rows_while_waiting_for_completion
         return;
     };
     let a = Arc::new(f.accounts());
-    a.request(EMAIL, Purpose::Register).await.unwrap();
+    a.request(&signin(), EMAIL, Purpose::Register)
+        .await
+        .unwrap();
     sqlx::query("UPDATE native_actions SET expires_at=date_trunc('second',clock_timestamp())-interval '1 second'")
         .execute(&f.pool).await.unwrap();
     // A completion owns the email lock. A simultaneous resend must not hold
@@ -683,7 +631,7 @@ async fn requesting_mail_does_not_hold_expired_rows_while_waiting_for_completion
     a.email_lock(&mut completion, EMAIL).await.unwrap();
     let resend = {
         let a = a.clone();
-        tokio::spawn(async move { a.request(EMAIL, Purpose::Register).await })
+        tokio::spawn(async move { a.request(&signin(), EMAIL, Purpose::Register).await })
     };
     wait_for_lock(&f).await;
     let removed = sqlx::query("DELETE FROM native_actions WHERE email=$1")

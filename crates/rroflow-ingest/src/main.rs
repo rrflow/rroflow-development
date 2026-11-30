@@ -105,7 +105,7 @@ enum Cmd {
 /// Read the TOML config; a database URL from the flag or environment wins.
 fn load_config(path: &PathBuf, database_url: Option<String>) -> anyhow::Result<Config> {
     let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
-    let mut cfg: Config = toml::from_str(&text).context("parse config")?;
+    let mut cfg = Config::parse(&text).context("parse config")?;
     if database_url.is_some() {
         cfg.database_url = database_url;
     }

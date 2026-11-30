@@ -7,3 +7,41 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+.settings-field + .settings-field {
+  margin-top: var(--space-4);
+}
+.settings-field label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 650;
+}
+.settings-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.settings-amount input {
+  max-width: 10rem;
+}
+.settings-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.settings-note {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.settings-note.warning {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
