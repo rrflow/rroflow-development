@@ -151,7 +151,7 @@ struct Store {
 }
 
 fn sha_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 fn to_hex(bytes: &[u8]) -> String {
@@ -252,7 +252,7 @@ fn next_line(reader: &mut dyn BufRead, buf: &mut Vec<u8>, tail: &mut Vec<u8>) ->
             return Ok(Next::Line {
                 consumed: total,
                 len: total - 1,
-                sha256: format!("{:x}", hasher.finalize()),
+                sha256: hex::encode(hasher.finalize()),
                 omitted: true,
             });
         }

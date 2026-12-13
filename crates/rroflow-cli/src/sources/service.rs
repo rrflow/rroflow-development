@@ -81,7 +81,7 @@ impl Installation {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 fn path_text(path: &Path) -> Result<&str> {
     let s = path.to_str().context("startup needs a UTF-8 path")?;

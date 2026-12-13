@@ -10,16 +10,17 @@ name = "rroflow"
 path = "src/main.rs"
 
 [dependencies]
+hex = "0.4.3"
 anyhow = "1"
 chrono = "0.4"
 httpdate = "1"
 clap = { version = "4", features = ["derive", "env"] }
-rand = "0.9"
+rand = "0.10.5"
 regex = "1"
 ruzstd = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11.3"
 rroflow-core = { path = "../rroflow-core" }
 ureq = { version = "3", features = ["json"] }
 uuid = { version = "1", features = ["v4", "v5"] }

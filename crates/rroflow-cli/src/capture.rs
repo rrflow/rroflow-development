@@ -9,6 +9,7 @@ use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
 const MAX_EVENT: usize = 4 * 1024 * 1024;
+const MAX_RETAINED_EVENT_BYTES: u64 = 1024 * 1024 * 1024;
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -146,6 +147,46 @@ fn scrub(v: &mut Value, r: &Redactor) {
     }
 }
 
+fn record_lock(spool: &Path) -> Result<std::fs::File> {
+    let path = spool.join("record.lock");
+    if path.try_exists()? {
+        ensure!(
+            std::fs::symlink_metadata(&path)?.file_type().is_file(),
+            "SDK record lock must be a regular file"
+        );
+    }
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    lock.lock().context("cannot lock SDK queue for recording")?;
+    Ok(lock)
+}
+
+fn write_queued(spool: &Path, id: &str, encoded: &[u8], limit: u64) -> Result<()> {
+    let _lock = record_lock(spool)?;
+    let path = spool.join(format!("{id}.json"));
+    if path.try_exists()? {
+        let metadata = std::fs::symlink_metadata(&path)?;
+        ensure!(
+            metadata.file_type().is_file() && metadata.len() <= MAX_EVENT as u64,
+            "invalid SDK queue entry"
+        );
+        return write_once(&path, encoded);
+    }
+    let retained = stats(spool)?.retained_bytes;
+    let projected = retained
+        .checked_add(u64::try_from(encoded.len())?)
+        .context("SDK queue size overflow")?;
+    ensure!(
+        projected <= limit,
+        "SDK queue event-byte limit reached; retained events were not discarded; free space through an approved retention procedure"
+    );
+    write_once(&path, encoded)
+}
+
 fn record<R: BufRead, W: Write>(
     mut input: R,
     mut output: W,
@@ -208,7 +249,7 @@ fn record<R: BufRead, W: Write>(
             encoded.len() <= MAX_EVENT,
             "scrubbed event exceeds queue size limit"
         );
-        write_once(&spool.join(format!("{id}.json")), &encoded)?;
+        write_queued(spool, &id, &encoded, MAX_RETAINED_EVENT_BYTES)?;
         writeln!(
             output,
             "{}",
@@ -457,7 +498,7 @@ pub(crate) fn run(command: Command) -> Result<()> {
             let state = stats(&spool)?;
             println!(
                 "{}",
-                json!({"pending": state.pending_events, "bytes": state, "retry": retry::read(&spool)?, "note": "queued is not yet server-acknowledged"})
+                json!({"pending": state.pending_events, "bytes": state, "retained_event_bytes_limit": MAX_RETAINED_EVENT_BYTES, "retry": retry::read(&spool)?, "note": "queued is not yet server-acknowledged; the event-byte limit includes acknowledged records"})
             );
             Ok(())
         }
@@ -568,5 +609,61 @@ mod tests {
         assert!(flush_lock(dir.path()).is_err());
         drop(held);
         assert!(flush_lock(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn event_byte_limit_preserves_records_and_allows_identical_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = event();
+        let first_id = first["event_id"].as_str().unwrap();
+        let line = format!("{first}\n");
+        record(
+            line.as_bytes(),
+            vec![],
+            dir.path(),
+            "https://api.example.test",
+            "owner",
+            false,
+        )
+        .unwrap();
+        let bytes = std::fs::read(dir.path().join(format!("{first_id}.json"))).unwrap();
+        let limit = bytes.len() as u64;
+        std::fs::write(dir.path().join(format!("{first_id}.acked")), b"{}").unwrap();
+        write_queued(dir.path(), first_id, &bytes, limit).unwrap();
+        assert!(write_queued(dir.path(), first_id, b"conflict", limit).is_err());
+        let second_id = uuid::Uuid::new_v4().to_string();
+        let error = write_queued(dir.path(), &second_id, b"new", limit).unwrap_err();
+        assert!(error.to_string().contains("event-byte limit reached"));
+        assert!(!dir.path().join(format!("{second_id}.json")).exists());
+        assert_eq!(
+            std::fs::read(dir.path().join(format!("{first_id}.json"))).unwrap(),
+            bytes
+        );
+    }
+
+    #[test]
+    fn concurrent_recorders_cannot_exceed_event_byte_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let handles = (0..2)
+            .map(|_| {
+                let path = dir.path().to_path_buf();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    barrier.wait();
+                    write_queued(&path, &id, b"12345678", 8).is_ok()
+                })
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap())
+                .filter(|ok| *ok)
+                .count(),
+            1
+        );
+        assert_eq!(stats(dir.path()).unwrap().retained_bytes, 8);
     }
 }

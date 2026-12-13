@@ -19,6 +19,24 @@ pub(crate) use tower::ServiceExt;
 
 pub(crate) const PG_ENV: &str = "RROFLOW_TEST_DATABASE_URL";
 
+#[tokio::test]
+async fn required_postgres_test_backend_is_available() {
+    if std::env::var_os("RROFLOW_REQUIRE_POSTGRES_TESTS").is_none() {
+        return;
+    }
+    let url = std::env::var(PG_ENV).expect("RROFLOW_TEST_DATABASE_URL is required for this run");
+    assert!(!url.trim().is_empty(), "RROFLOW_TEST_DATABASE_URL is empty");
+    let cfg = Config {
+        database_url: Some(url),
+        ..Config::default()
+    };
+    let store = cfg
+        .open_store()
+        .await
+        .expect("Postgres test store unavailable");
+    assert!(matches!(store, Store::Postgres(_)));
+}
+
 pub(crate) fn rec(id: &str, signal: Option<&str>) -> TurnRecord {
     TurnRecord {
         schema: SCHEMA.into(),

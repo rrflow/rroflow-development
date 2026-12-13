@@ -1,6 +1,6 @@
 //! Durable delivery pacing. Callers hold their journal/flush lock; capture is independent.
 use anyhow::{Context, Result, ensure};
-use rand::Rng;
+use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::Path, time::UNIX_EPOCH};
 

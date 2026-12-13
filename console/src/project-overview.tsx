@@ -13,9 +13,7 @@ import {
 import { Icon } from './ui';
 
 type Load<T> =
-  | { state: 'loading' }
-  | { state: 'error'; message: string }
-  | { state: 'ready'; data: T };
+  { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; data: T };
 const initial = { state: 'loading' } as const;
 const fmt = (n: number) => n.toLocaleString();
 const labels: Record<string, string> = {

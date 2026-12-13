@@ -70,13 +70,12 @@ pub struct Activity {
 
 pub fn identity(capture: &str, operation: &str) -> String {
     let encoded = serde_json::to_vec(&(capture, operation)).expect("identity");
-    format!("sdk-{:x}", Sha256::digest(encoded))
+    format!("sdk-{}", hex::encode(Sha256::digest(encoded)))
 }
 pub fn revision(activity: &Activity) -> String {
-    format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(activity).expect("activity"))
-    )
+    hex::encode(Sha256::digest(
+        serde_json::to_vec(activity).expect("activity"),
+    ))
 }
 
 /// Caller supplies a complete received cohort, not a sliced page of events.
