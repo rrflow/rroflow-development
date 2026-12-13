@@ -1,10 +1,25 @@
+---
+const title = 'RROFLOW · A clearer picture of your AI';
+const description = 'Understand your AI agents with captured activity, readable evidence and signals you control. RROFLOW: Reason Ready Objects and flow.';
+const canonical = new URL('/', Astro.site).href;
+---
+
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" data-brand-description content="Understand your AI agents with captured activity, readable evidence and signals you control. RROFLOW: Reason Ready Objects and flow." />
-    <title data-brand="public_title">RROFLOW · A clearer picture of your AI</title>
+    <meta name="description" data-brand-description content={description} />
+    <title data-brand="public_title">{title}</title>
+    <link rel="canonical" href={canonical} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
     <link rel="stylesheet" href="/assets/dashboard.css" />
     <link rel="stylesheet" href="/assets/public.css" />
     <link rel="stylesheet" href="/assets/brand.css" />

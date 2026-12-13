@@ -30,6 +30,15 @@ being enabled or a paid subscription being active.
 
 ## Visual acceptance
 
+- Use one shared visual system for account, project, monitoring, gateway,
+  memory-integration, dataset and customer-administration journeys. Every form
+  exposes clear labels, inline validation and preserved input on recoverable
+  failure. Every action exposes pending, completed, forbidden and recovery states;
+  no silent failure, inert control or simulated success.
+- Keep selected organization/project visible through drill-down and navigation.
+  Show capability availability and permission reasons without exposing another
+  tenant's existence. Destructive changes and consent withdrawal need explicit
+  confirmation and accurate consequences.
 - Workspace home follows the reference panel hierarchy: an overview with meaningful
   activity counts and a time range, issues, signals and models. Unknown values are
   unavailable, never invented zeros or synthetic percentage changes.
@@ -44,6 +53,19 @@ being enabled or a paid subscription being active.
 - Preserve lightweight vectors, readable table density, tooltips, accessible
   dialogs, keyboard navigation and mobile reflow. Use RROFLOW branding and real
   data. Do not reproduce a competitor quota or upgrade state as our own.
+
+## Public site and build identity
+
+The Astro source owns the rroflow.ai public landing and its canonical/social
+metadata. Public copy must distinguish deployed, preview and planned features.
+The proposed rroflow.lovable.dev design is a preview/reference, not a second
+account or frontend implementation. Staging must not be indexed as a separate
+public product; enforce that at the deployed preview boundary.
+
+The member app remains the existing React console served by Rust. Its shared
+components and styles own clear field/action states; feature modules own their
+API clients and workflows. SEO changes must not expose private app content.
+Serve only the approved artifact revision and show build identity for support.
 
 ## Current boundary
 
