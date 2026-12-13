@@ -20,6 +20,83 @@ The [owner screenshot and hosted-service acceptance](../ux/owner-hosted-service-
 makes early-access requests, administrator users/plans and the supplied dashboard
 organization explicit release requirements. Local fixtures do not satisfy that journey.
 
+## Hosted product alignment
+
+Owner clarification, 2026-12-13: one commercially hosted experience, with separately
+owned code and no reset of working implementations.
+
+| Owner | Owns | Does not own |
+|---|---|---|
+| RROFLOW Rust services | Accounts, organizations/projects, SDK capture, durable evidence, signal monitoring, reviews and consented datasets | Native provider inference or the RRFlow memory engine |
+| PORTA Rust workspace | Provider/API-key gateway execution, routing, configuration, budgets and gateway evidence production | A second account store, signal database or member frontend |
+| RRFlow memory/reasoning engine | Its own memory and reasoning operations behind an explicitly scoped integration | Implicit access to all captured customer content |
+| Shared React console | One account/project context, monitoring and gateway journeys, dataset controls and administration | Client-side entitlement or authorization authority |
+| Astro public site | Indexable rroflow.ai landing, truthful coverage, onboarding entry and public metadata | Account sessions, private evidence or backend policy |
+
+The proposed rroflow.lovable.dev experience is a visual reference/preview, not a
+second authoritative application. Keep the existing Astro/React foundations.
+Do not move RROFLOW into PORTA or copy provider implementations into monitoring.
+
+### Identity, permissions and commercial access
+
+Reuse native password accounts, durable PostgreSQL sessions and the existing
+federation boundary. Google sign-in, MFA/passkeys and explicit identity linking
+remain unfinished; changing a sign-in label is not implementing Google.
+Instance staff administration, organization ownership, project roles and workload
+keys remain distinct. The master customer console must expose audited customer
+access, invitations, plan state and support actions without granting staff silent
+access to private content.
+
+Use the existing [permission contract](../spec/permissions-v1.md) as RROFLOW's
+authority. PORTA and RRFlow independently enforce audience-bound actor, tenant,
+project and permission claims; a shared role label does not grant equivalent
+service capabilities. Read/write memory, execute inference, manage provider keys,
+export datasets and administer customers require separate explicit grants.
+Revocation and stale membership must fail closed across service boundaries.
+Do not trust browser identity headers or equate monitoring ingest keys with
+gateway execution or dataset-export permission.
+
+Shippin remains the current subscription authority. Integrate revisioned,
+server-enforced entitlements before selling premium access; allowances alone
+are not billing. The user confirmed private tenant-owned datasets first.
+Capture, remote upload, dataset creation/export, memory use and training remain
+separate permissions. Cross-tenant commercial corpora require a later explicit
+contribution and deletion contract, not a premium account checkbox.
+
+### Evidence-to-dataset quality
+
+Extend [metadata datasets](../spec/metadata-datasets-v1.md), not a second dataset
+pipeline. Observed tool failures, completion and recurring patterns are evidence;
+they are not correctness labels. Compare Claude, Codex and other agents only with
+recorded task/model/version/context and declared evaluator or human review.
+Successful-looking outputs, missing errors and model judgments cannot silently
+become verified successes. Keep immutable provenance, deduplication, exclusion
+reasons, scoped consent and held-out qualification before training claims.
+
+### Implementation and delivery order
+
+1. Repair introduced structure failures by splitting cohesive owners, not raising
+   file budgets or rewriting tests. Preserve existing golden fixture behavior.
+2. Finish shared account/project navigation and actionable source setup, then
+   gateway execution-to-evidence and scoped memory integration.
+3. Deliver master customer administration, Google/MFA journeys and premium
+   entitlement enforcement through the existing feature/permission conventions.
+4. Add qualified dataset families and accessible console workflows alongside
+   their backend contracts; do not sell unqualified pattern rows as ground truth.
+5. Commit each working increment and publish a PR. Promote the exact CI-verified
+   artifact digest, with PostgreSQL/browser acceptance and rollback proof.
+
+Servers must pull an approved immutable artifact, not whichever source branch
+was pushed last. The existing main workflow targets Texas; do not activate it
+or assume a new dev host is configured merely by merging a PR. Confirm the
+selected environment, registry/artifact access, migrations, secrets and readiness
+before promotion. A clean development branch is not deployment.
+
+New tests must prove changed behavior or protect the existing shared contract.
+Do not reset the suite or add broad constant/accessor tests to inflate coverage.
+If a gate fails, distinguish code defects, fixture drift and environment failures;
+repair the responsible owner without weakening the gate.
+
 ## Baseline when this plan was written
 
 This table records the starting gaps, before PR46–48. The slice descriptions and linked

@@ -30,6 +30,15 @@ Supply the verified destination before recording. The uploader checks the curren
 account's devspace and endpoint before sending any pending event. A different
 login cannot silently take ownership of a backlog. Local recording works offline.
 
+The collector refuses new SDK event records when retained event JSON would
+exceed 1 GiB per queue. The limit includes acknowledged records and is enforced
+across concurrent recorders; an identical retry remains valid. No record is
+deleted automatically. Recording failure is visible to the caller. `rroflow
+capture status --spool <path>` reports retained event bytes and the limit.
+This bounds event JSON only, not receipts, temporary files, filesystem overhead,
+transcript journals or total disk usage. Automated retention, reserved terminal
+capacity and a safe cleanup workflow remain unfinished.
+
 ## Clyffy and other instrumented runtimes
 
 Use your own lowercase runtime ID, starting with a letter, up to 64 ASCII

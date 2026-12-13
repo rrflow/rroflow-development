@@ -87,3 +87,8 @@ replaces it.
 
 Shared test helpers live in `crates/rroflow-ingest/src/tests.rs`. A feature's tests start with
 `use crate::tests::*;`.
+
+SDK outbox queue admission and retained-byte accounting live in
+`crates/rroflow-cli/src/capture/queue.rs`. The capture entrypoint retains recording,
+destination binding and replay orchestration. This keeps one durable implementation
+for SDK callers without raising the file budget or duplicating delivery logic.

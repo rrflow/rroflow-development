@@ -1,2 +1,6 @@
 import { defineConfig } from 'astro/config';
-export default defineConfig({ output: 'static', compressHTML: true });
+export default defineConfig({
+  site: 'https://rroflow.ai',
+  output: 'static',
+  compressHTML: true,
+});

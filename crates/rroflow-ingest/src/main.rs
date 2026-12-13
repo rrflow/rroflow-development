@@ -3,7 +3,7 @@
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use rand::RngCore;
+use rand::Rng;
 use rroflow_ingest::{AppState, Config, Store, hash_key, router};
 use std::path::PathBuf;
 use std::sync::Arc;

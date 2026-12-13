@@ -45,6 +45,12 @@ they verify the background projection, filters, exact event lookup and historica
 These tests do not call paid providers. Without that database the member cases are skipped;
 CI always supplies it. Never point the fixture variable at a personal or production database.
 
+For the Rust qualification suite, set `RROFLOW_REQUIRE_POSTGRES_TESTS=1` and
+`RROFLOW_TEST_DATABASE_URL` to a disposable database before running
+`cargo test --workspace --locked`. The required-backend test fails if the URL
+is missing, empty, unreachable or does not open the migrated PostgreSQL store.
+Without that flag, local runs may still skip PostgreSQL tests.
+
 `member-console.spec.mjs` exercises `/app/manage` through real organization,
 project and key APIs. It verifies the handoff to project-scoped monitoring,
 immediate key revocation, viewer restrictions and discarded stale responses when
