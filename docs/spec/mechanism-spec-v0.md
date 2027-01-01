@@ -195,7 +195,7 @@ Nothing in this spec precedes the decided order: step 2 configuration revisions 
 | D5 | Raindrop's place in the profile | class-7 `api` binding (export + read-back) · reference only · both | binding, so RRFlow is measured against production classifiers |
 | D6 | Retention defaults for R1 payload families | per-family default + estate override · one estate-wide default | per family |
 | D7 | Cohort verdict statistics | declared method in configuration (two-proportion interval as default) · adopt a library · leave to eval arms | declared configuration, method named in the verdict record |
-| D8 | Term for REA-style outward loop | RROFLOW outward · "dissect" family · none yet | park until R1–R7 exist |
+| D8 | Term for REA-style outward loop | RROFLOW outward · "dissect" family · none yet | **Answered 2026-12-31 (ADR R9a):** working term "outward", for an evidence-only slice pulled ahead of build-order row 8; see [outward evidence v1](outward-evidence-v1.md). The rest of R9 stays parked until R1–R7 exist |
 
 ---
 
